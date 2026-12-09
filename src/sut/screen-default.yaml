@@ -1,0 +1,58 @@
+storage:
+  sqlite_path: "./data/activity.sqlite"
+
+logging:
+  log_dir: "./logs"
+  log_level: "INFO"
+
+watcher:
+  foreground_poll_interval_sec: 3
+  record_only_on_change: true
+  include_executable_path: false
+  include_window_titles: false
+  idle_timeout_seconds: 60  # 0 disables idle detection, but still skips locked desktops.
+
+privacy:
+  enable_screenshot: false
+  enable_ocr: false
+  enable_keylogging: false
+  enable_mouse_tracking: false
+  enable_webpage_body_reading: false
+  enable_chat_message_reading: false
+
+startup:
+  task_name: "ScreenUsageTracker"
+
+stats:
+  max_segment_duration_minutes: 180
+
+# User rules take precedence over built-in exact app/process matching:
+# WeChat/Weixin is productive; QQ is a distraction. No sites are preclassified.
+rules: []
+
+alerts:
+  enabled: true
+  distraction_seconds: 300
+  blocked_seconds: 60
+  qq_density_enabled: true
+  qq_window_seconds: 600
+  qq_threshold_seconds: 300
+
+reports:
+  enabled: true
+  daily_time: "23:00"
+  night_end_time: "06:00"
+  output_dir: "./reports"
+
+llm:
+  enabled: false
+  base_url: "https://api.deepseek.com"
+  model: "deepseek-chat"
+  timeout_seconds: 45
+  include_window_titles: false
+
+# API Key is empty initially; the UI stores it with Windows account encryption.
+desktop:
+  minimize_to_tray: true
+  start_minimized: false
+  launch_at_login: false

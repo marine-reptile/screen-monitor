@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sut-screen-monitor"
+version = "0.4.0"
+description = "Windows foreground activity and idle-time tracking with local reports."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "psutil",
+  "pywin32; platform_system == 'Windows'",
+  "typer",
+  "pydantic>=2",
+  "pyyaml",
+  "tzdata; platform_system == 'Windows'",
+]
+
+[project.optional-dependencies]
+desktop = ["PySide6>=6.7,<7"]
+
+[project.scripts]
+screen-monitor = "sut.screen_cli:app"
+
+[project.gui-scripts]
+screen-monitor-desktop = "sut.screen_desktop:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["sut", "sut.*"]
+
+[tool.setuptools.package-data]
+sut = ["screen-default.yaml"]
