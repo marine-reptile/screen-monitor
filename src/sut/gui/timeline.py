@@ -79,11 +79,12 @@ class TimelinePanel(QWidget):
         self.generate=QPushButton('为选中区间生成报告');self.generate.setProperty('primary',True);self.generate.clicked.connect(self.generate_report);action.addWidget(self.generate)
         layout.addLayout(action)
         self.feedback=QLabel('拖动时间轴、选择连续多行，或直接输入起止时间（支持跨天）。');self.feedback.setWordWrap(True);layout.addWidget(self.feedback)
-        self.table=QTableWidget(0,5);self.table.setHorizontalHeaderLabels(['起止时间','应用','分类','时长','窗口标题'])
+        self.table=QTableWidget(0,6);self.table.setHorizontalHeaderLabels(['起止时间','应用','行为','时长','主题 / 页面','提醒'])
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows);self.table.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers);self.table.verticalHeader().hide();self.table.setShowGrid(False)
         for col in range(4):self.table.horizontalHeader().setSectionResizeMode(col,QHeaderView.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(4,QHeaderView.Stretch);self.table.itemSelectionChanged.connect(self._table_selected)
+        self.table.horizontalHeader().setSectionResizeMode(5,QHeaderView.ResizeToContents)
         layout.addWidget(self.table,1)
         now=datetime.now().astimezone().replace(microsecond=0);self.select_range(now-timedelta(hours=1),now)
         self.day.dateChanged.connect(self.reload)
@@ -107,9 +108,14 @@ class TimelinePanel(QWidget):
         self.rows=event['rows'];start,end=event['start'],event['end'];self.bar.set_data(start,end,self.rows)
         self.table.blockSignals(True);self.table.setRowCount(len(self.rows))
         for n,r in enumerate(self.rows):
-            values=(f"{r['start'].astimezone():%H:%M:%S}–{r['end'].astimezone():%H:%M:%S}",r['app'],CATEGORY_LABELS.get(r['category'],'未分类'),format_duration(r['duration_seconds']),r['window_title'])
+            topic = r.get("topic") or r["window_title"] or "—"
+            page = r.get("page", "")
+            evidence = "\n".join(filter(None, [r["window_title"], page, " · ".join(r.get("keywords", ()))]))
+            values=(f"{r['start'].astimezone():%H:%M:%S}–{r['end'].astimezone():%H:%M:%S}", r['app'],
+                    r.get("behavior", "未知行为"), format_duration(r['duration_seconds']),
+                    topic + (f" · {page}" if page and page != topic else ""), CATEGORY_LABELS.get(r['category'],'未分类'))
             for c,text in enumerate(values):
-                item=QTableWidgetItem(str(text));item.setToolTip(str(text));self.table.setItem(n,c,item)
+                item=QTableWidgetItem(str(text));item.setToolTip(evidence if c == 4 and evidence else str(text));self.table.setItem(n,c,item)
             self.table.setRowHeight(n,42)
         self.table.blockSignals(False)
         self.feedback.setText(f'共 {len(self.rows)} 个活动片段，完整列出；浅灰区间没有记录。拖动或选行指定报告范围。')

@@ -16,8 +16,8 @@ from sut.models import ForegroundContext
 from sut.reports import ReportService
 from sut.reports.worker import ReportWorker
 from sut.rules import ReminderEngine, QQDensityEngine
-from sut.stats.app_usage import usage_for_date
-from sut.storage.sqlite_store import SQLiteStore, initialize_database
+from sut.stats.behavior import STANDARD_BEHAVIORS
+from sut.storage.sqlite_store import initialize_database
 from sut.time_utils import start_of_local_date
 
 logger = logging.getLogger(__name__)
@@ -271,6 +271,8 @@ class ScreenService:
         for row in data["apps"]:
             apps[row["app"]] = apps.get(row["app"], 0) + row["duration_seconds"]
         return {"today_total": data["coverage"]["observed_seconds"],
+                "behavior_seconds": {kind: seconds for kind, seconds in data["behavior_seconds"].items()
+                                     if kind in STANDARD_BEHAVIORS},
                 "category_seconds": data["category_seconds"],
                 "apps": [{"app": app, "duration_seconds": seconds} for app, seconds in apps.items()]}
 
@@ -302,13 +304,9 @@ class ScreenService:
     def _refresh_statistics(self) -> None:
         while not self._stop.is_set():
             try:
+                summary = self._report_service().dashboard()
                 with self._lock:
-                    config = self.config.model_copy(deep=True)
-                with SQLiteStore(config.storage.sqlite_path, readonly=True) as store:
-                    usage = usage_for_date(store, date.today(), config.stats.max_segment_duration_minutes)
-                with self._lock:
-                    self._state["today_total"] = sum(item.duration_seconds for item in usage)
-                    self._state["apps"] = [asdict(item) for item in usage]
+                    self._state.update(summary)
             except Exception:
                 self._error("暂时无法读取今日统计。")
             while not self._stop.is_set():
@@ -317,7 +315,7 @@ class ScreenService:
                 except queue.Empty:
                     break
                 try:
-                    rows = self._report_service().timeline(start, end)
+                    rows = self._report_service().timeline(start, end, include_behavior=True)
                     self._events.put({"type": "timeline", "request_id": request_id,
                                       "start": start, "end": end, "rows": rows})
                 except Exception:

@@ -14,6 +14,7 @@ from sut.daemon.foreground_watcher import ForegroundWatcher
 from sut.daemon.pidfile import PidFile
 from sut.logging_config import configure_logging
 from sut.models import ForegroundContext, foreground_context_changed
+from sut.platform.content import ContentObserver
 from sut.storage.sqlite_store import SQLiteStore
 from sut.time_utils import now_local
 
@@ -49,6 +50,8 @@ class DaemonRunner:
             include_executable_path=config.watcher.include_executable_path,
             include_window_titles=config.watcher.include_window_titles,
             idle_timeout_seconds=config.watcher.idle_timeout_seconds,
+            observer=ContentObserver(config),
+            reading_idle_seconds=config.watcher.reading_idle_seconds,
         )
         self._previous_signal_handlers: dict[int, object] = {}
 
@@ -79,6 +82,9 @@ class DaemonRunner:
                     self._poll(store)
             finally:
                 self.restore_signal_handlers()
+                observer = getattr(self.watcher, "observer", None)
+                if observer:
+                    observer.close()
 
     def _poll(self, store: SQLiteStore) -> None:
         poll_interval = self.config.watcher.foreground_poll_interval_sec
@@ -97,6 +103,8 @@ class DaemonRunner:
             while not self.should_stop and not (self.stop_event and self.stop_event.is_set()):
                 try:
                     current = self.watcher.read()
+                    if self.stop_event and self.stop_event.is_set():
+                        break
                     if current is not None and current.payload and current.payload.get("error"):
                         raise RuntimeError(str(current.payload["error"]))
                 except Exception:

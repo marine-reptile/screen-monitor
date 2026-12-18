@@ -10,6 +10,8 @@ watcher:
   record_only_on_change: true
   include_executable_path: false
   include_window_titles: false
+  include_browser_pages: false
+  reading_idle_seconds: 0
   idle_timeout_seconds: 60  # 0 disables idle detection, but still skips locked desktops.
 
 privacy:

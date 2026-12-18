@@ -38,6 +38,8 @@ class WatcherConfig(ConfigSection):
     record_only_on_change: bool = True
     include_executable_path: bool = False
     include_window_titles: bool = False
+    include_browser_pages: bool = False
+    reading_idle_seconds: int = Field(default=0, ge=0, le=1800)
     idle_timeout_seconds: int = Field(default=60, ge=0, le=86400)
 
     @model_validator(mode="after")
@@ -56,15 +58,14 @@ class PrivacyConfig(ConfigSection):
     enable_chat_message_reading: bool = False
 
     @model_validator(mode="after")
-    def validate_mvp0_privacy(self) -> "PrivacyConfig":
+    def validate_privacy(self) -> "PrivacyConfig":
         enabled = [
             name
             for name, value in self.model_dump().items()
-            if value is True
+            if value is True and name not in {"enable_screenshot", "enable_ocr"}
         ]
-        if enabled:
-            joined = ", ".join(enabled)
-            raise ValueError(f"MVP-0 privacy flags must remain false: {joined}")
+        if enabled or self.enable_screenshot != self.enable_ocr:
+            raise ValueError("Invalid privacy flags: only paired in-memory screenshot and local OCR are supported")
         return self
 
 
@@ -81,6 +82,8 @@ class ContentRule(ConfigSection):
     name: str = Field(min_length=1, max_length=120)
     category: Literal["productive", "distraction", "blocked"]
     field: Literal["title", "process", "app"] = "title"
+    behavior: str = Field(default="", max_length=40)
+    topic: str = Field(default="", max_length=100)
     pattern: str = Field(min_length=1, max_length=500)
     enabled: bool = True
 
@@ -131,6 +134,7 @@ class ReportsConfig(ConfigSection):
 
 class LLMConfig(ConfigSection):
     enabled: bool = False
+    batch_analysis: bool = False
     base_url: str = "https://api.deepseek.com"
     model: Literal["deepseek-chat", "deepseek-reasoner"] = "deepseek-chat"
     timeout_seconds: int = Field(default=45, ge=5, le=120)

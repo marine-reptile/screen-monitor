@@ -32,3 +32,4 @@ include = ["sut", "sut.*"]
 
 [tool.setuptools.package-data]
 sut = ["screen-default.yaml"]
+"sut.platform" = ["observe.ps1"]

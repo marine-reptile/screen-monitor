@@ -27,6 +27,7 @@ def foreground_context_changed(
         previous.pid != current.pid
         or previous.process_name != current.process_name
         or previous.window_title != current.window_title
+        or previous.payload != current.payload
     )
 
 

@@ -38,6 +38,12 @@ class RuleDialog(QDialog):
         form.addRow("内容分类", self.category_input)
         form.addRow("匹配位置", self.field_input)
         form.addRow("包含文字", self.pattern_input)
+        self.behavior = QLineEdit(rule.behavior if rule else "")
+        self.topic = QLineEdit(rule.topic if rule else "")
+        self.behavior.setPlaceholderText("如 学习研究，留空自动识别")
+        self.topic.setPlaceholderText("如 线性代数，留空自动识别")
+        form.addRow("行为大类", self.behavior)
+        form.addRow("具体主题", self.topic)
         form.addRow("", self.enabled_input)
         layout.addLayout(form)
         layout.addWidget(label("按包含文字匹配，忽略大小写。禁止类优先；没有命中的内容保持未分类。"))
@@ -57,7 +63,8 @@ class RuleDialog(QDialog):
             return
         values = dict(name=self.name_input.text().strip(), category=self.category_input.currentData(),
                       field=self.field_input.currentData(), pattern=self.pattern_input.text().strip(),
-                      enabled=self.enabled_input.isChecked())
+                      enabled=self.enabled_input.isChecked(), behavior=self.behavior.text().strip(),
+                      topic=self.topic.text().strip())
         if self.rule:
             values["id"] = self.rule.id
         try:

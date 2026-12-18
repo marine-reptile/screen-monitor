@@ -1,7 +1,9 @@
 """Screen activity, reminder rules, reports and monitoring settings."""
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timedelta
+from sut.time_utils import start_of_local_date
+from sut.reports.activity import range_name
 
 from PySide6.QtCore import QDate, QTime, Qt, Signal
 from PySide6.QtWidgets import (
@@ -55,7 +57,7 @@ class ScreenMonitorPanel(QWidget):
             self._alert_box.close()
 
     def _build_overview(self) -> None:
-        page, layout = section("屏幕监控", "前台应用使用时长、当前窗口与今日分布。")
+        page, layout = section("屏幕监控", "按行为和主题回顾今天。分类来自本地线索，可在提醒规则中修正。")
         line = QHBoxLayout()
         self.collection_status = label("正在连接…", "statusPill")
         line.addWidget(self.collection_status)
@@ -72,7 +74,17 @@ class ScreenMonitorPanel(QWidget):
             cards.addWidget(card, 1)
         layout.addLayout(cards)
         panel, panel_layout = card_layout()
-        panel_layout.addWidget(label("应用使用时长", "sectionTitle"))
+        header = QHBoxLayout()
+        header.addWidget(label("今日分布", "sectionTitle"))
+        header.addStretch()
+        self.distribution = QComboBox()
+        for name, key in (("行为大类", "behaviors"), ("具体主题 · 前 100 项", "topics"), ("应用", "apps")):
+            self.distribution.addItem(name, key)
+        self.distribution.currentIndexChanged.connect(lambda: self._show_distribution(self._snapshot))
+        header.addWidget(self.distribution)
+        panel_layout.addLayout(header)
+        self.capture_hint = label("")
+        panel_layout.addWidget(self.capture_hint)
         self.apps_table = QTableWidget(0, 3)
         self.apps_table.setHorizontalHeaderLabels(["应用", "使用时长", "今日占比"])
         self.apps_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
@@ -177,12 +189,14 @@ class ScreenMonitorPanel(QWidget):
         layout = QVBoxLayout(history)
         layout.setContentsMargins(0, 14, 0, 0)
         layout.setSpacing(14)
-        self.report_tabs.addTab(history, "报告记录 / 按日生成")
+        self.report_tabs.addTab(history, "报告记录 / 日周月报")
         outer_layout.addWidget(self.report_tabs, 1)
         controls = QHBoxLayout()
         self.report_kind = QComboBox()
         self.report_kind.addItem("日报", "daily")
-        self.report_kind.addItem("熬夜报告", "night")
+        self.report_kind.addItem("夜间专题", "night")
+        self.report_kind.addItem("周报", "week")
+        self.report_kind.addItem("月报", "month")
         controls.addWidget(self.report_kind)
         self.report_date = QDateEdit(QDate.currentDate())
         self.report_date.setCalendarPopup(True)
@@ -193,7 +207,7 @@ class ScreenMonitorPanel(QWidget):
         controls.addWidget(button("刷新列表", self.refresh_reports))
         controls.addStretch()
         layout.addLayout(controls)
-        layout.addWidget(label("熬夜报告的日期指夜晚起始日期，例如 10 月 20 日夜晚至 21 日清晨。"))
+        layout.addWidget(label("日报从前一天的生成时刻算起。夜间专题按起始日选择，已计入次日日报。周报、月报按所选日期所在的自然周、月统计至当前。"))
         self.report_feedback = label("选择已有报告，或指定日期生成一份新报告。")
         layout.addWidget(self.report_feedback)
         splitter = QSplitter(Qt.Orientation.Horizontal)
@@ -227,6 +241,9 @@ class ScreenMonitorPanel(QWidget):
         self.llm_enabled = QCheckBox("启用 AI 报告分析")
         self.llm_enabled.setChecked(config.llm.enabled)
         ai_layout.addWidget(self.llm_enabled)
+        self.batch_analysis = QCheckBox("分时段分析（每份报告最多 3 次请求，可能增加费用）")
+        self.batch_analysis.setChecked(config.llm.batch_analysis)
+        ai_layout.addWidget(self.batch_analysis)
         form = QFormLayout()
         form.setSpacing(12)
         self.base_url_input = QLineEdit("https://api.deepseek.com")
@@ -251,14 +268,20 @@ class ScreenMonitorPanel(QWidget):
         self.include_titles = QCheckBox("允许向 AI 发送窗口标题")
         self.include_titles.setChecked(config.llm.include_window_titles)
         ai_layout.addWidget(self.include_titles)
-        ai_layout.addWidget(label("仅在启用 AI 生成报告时发送应用、时长及你允许的窗口标题；不上传网页正文、聊天正文或截图。密钥使用 Windows DPAPI 加密保存，不会回填到输入框。"))
+        ai_layout.addWidget(label("启用 AI 后发送应用、时段、行为类别和获准的窗口标题。浏览器地址字段、截图和 OCR 文本不发送。标题可能包含私人信息。"))
         content_layout.addWidget(ai)
         collection, collection_layout = card_layout()
         collection_layout.addWidget(label("本地采集", "sectionTitle"))
-        self.capture_titles = QCheckBox("记录窗口标题（供时间轴和标题规则使用）")
+        self.capture_titles = QCheckBox("记录窗口标题，用于识别页面主题和项目")
         self.capture_titles.setChecked(config.watcher.include_window_titles)
         collection_layout.addWidget(self.capture_titles)
-        collection_layout.addWidget(label("关闭后不再采集新标题；不会删除历史标题。"))
+        self.capture_pages = QCheckBox("记录浏览器域名和最多三级路径（去掉查询参数和片段）")
+        self.capture_pages.setChecked(config.watcher.include_browser_pages)
+        collection_layout.addWidget(self.capture_pages)
+        self.capture_ocr = QCheckBox("本地 OCR，每 45 秒最多一次，仅保留命中的分类关键词")
+        self.capture_ocr.setChecked(config.privacy.enable_ocr)
+        collection_layout.addWidget(self.capture_ocr)
+        collection_layout.addWidget(label("页面和 OCR 仅用于本地分析，会临时检查窗口标题以过滤敏感内容。OCR 只截取受支持的编辑器、阅读器和能识别地址的浏览器窗口，图片不落盘。过滤可能遗漏敏感信息。关闭不删除历史。"))
         self.idle_timeout = QSpinBox()
         self.idle_timeout.setRange(0, 86400)
         self.idle_timeout.setSuffix(" 秒")
@@ -266,6 +289,12 @@ class ScreenMonitorPanel(QWidget):
         self.idle_timeout.setValue(config.watcher.idle_timeout_seconds)
         collection_form = QFormLayout()
         collection_form.addRow("无键鼠输入后暂停记录", self.idle_timeout)
+        self.reading_idle = QSpinBox()
+        self.reading_idle.setRange(0, 1800)
+        self.reading_idle.setSuffix(" 秒")
+        self.reading_idle.setSpecialValueText("沿用普通超时")
+        self.reading_idle.setValue(config.watcher.reading_idle_seconds)
+        collection_form.addRow("阅读器和播放器延长至", self.reading_idle)
         collection_layout.addLayout(collection_form)
         content_layout.addWidget(collection)
         schedule, schedule_layout = card_layout()
@@ -341,16 +370,29 @@ class ScreenMonitorPanel(QWidget):
         self.current_card.detail.setToolTip(title)
         self.episode_card.value.setText(format_duration(snapshot.get("episode_seconds", 0)))
         self.episode_card.detail.setText(CATEGORY_LABELS.get(snapshot.get("category", ""), "未分类"))
-        apps = sorted(snapshot.get("apps", []), key=lambda app: app.get("duration_seconds", 0), reverse=True)
+        self._show_distribution(snapshot)
+        self.overview_error.setText(str(snapshot.get("last_error") or ""))
+
+    def _show_distribution(self, snapshot):
+        watcher = self.service.config.watcher
+        hint = not (watcher.include_window_titles or watcher.include_browser_pages)
+        self.capture_hint.setText("页面识别未开启，浏览器内的不同活动可能被合并。可在「监控设置 → 本地采集」中开启。" if hint else "")
+        self.capture_hint.setVisible(hint)
+        group = self.distribution.currentData()
+        if group not in snapshot:
+            group = "apps"
+        self.apps_table.horizontalHeaderItem(0).setText({"behaviors": "行为", "topics": "行为 · 主题", "apps": "应用"}[group])
+        apps = sorted(snapshot.get(group, []), key=lambda app: app.get("duration_seconds", 0), reverse=True)
         total = max(float(snapshot.get("today_total", 0)), sum(float(app.get("duration_seconds", 0)) for app in apps), 1)
         self.apps_table.setRowCount(len(apps))
         for row, app in enumerate(apps):
             duration = app.get("duration_seconds", 0)
             for column, text in enumerate((str(app.get("app", "未知应用")), format_duration(duration), f"{duration / total:.0%}")):
-                self.apps_table.setItem(row, column, QTableWidgetItem(text))
+                cell = QTableWidgetItem(text)
+                cell.setToolTip(text)
+                self.apps_table.setItem(row, column, cell)
             self.apps_table.setRowHeight(row, 48)
         self.overview_empty.setVisible(not apps)
-        self.overview_error.setText(str(snapshot.get("last_error") or ""))
         self.key_input.setPlaceholderText("已保存（留空保留原密钥）" if snapshot.get("llm_configured") else "未配置密钥（可留空使用本地报告）")
 
     def handle_event(self, event: dict) -> None:
@@ -365,6 +407,7 @@ class ScreenMonitorPanel(QWidget):
             self._show_alert(event)
         elif kind == "report":
             if event.get("kind") == "custom":
+                self._pending_reports = {key for key in self._pending_reports if key[0] not in ("week", "month")}
                 self.timeline_panel.complete("区间报告已生成，可在报告记录中查看。")
                 self.report_tabs.setCurrentIndex(1)
             raw_date = event.get("report_date")
@@ -513,9 +556,13 @@ class ScreenMonitorPanel(QWidget):
     def save_settings(self) -> None:
         config = self.service.config.model_copy(deep=True)
         config.llm.enabled = self.llm_enabled.isChecked()
+        config.llm.batch_analysis = self.batch_analysis.isChecked()
         config.llm.base_url = "https://api.deepseek.com"
         config.llm.model = self.model_input.currentText()
         config.watcher.include_window_titles = self.capture_titles.isChecked()
+        config.watcher.include_browser_pages = self.capture_pages.isChecked()
+        config.privacy.enable_screenshot = config.privacy.enable_ocr = self.capture_ocr.isChecked()
+        config.watcher.reading_idle_seconds = self.reading_idle.value()
         config.watcher.idle_timeout_seconds = self.idle_timeout.value()
         config.llm.include_window_titles = self.include_titles.isChecked()
         config.reports.enabled = self.reports_enabled.isChecked()
@@ -547,7 +594,17 @@ class ScreenMonitorPanel(QWidget):
         kind = self.report_kind.currentData()
         report_date = self.report_date.date().toPython()
         try:
-            self.service.request_report(kind, report_date, force=True)
+            if kind in ("week", "month"):
+                if kind == "week":
+                    start = report_date - timedelta(days=report_date.weekday())
+                    stop = start + timedelta(days=7)
+                else:
+                    start = report_date.replace(day=1)
+                    stop = (start + timedelta(days=32)).replace(day=1)
+                self.service.request_range_report(start_of_local_date(start),
+                                                  min(start_of_local_date(stop), datetime.now().astimezone()))
+            else:
+                self.service.request_report(kind, report_date, force=True)
         except Exception as exc:
             self.report_feedback.setText(f"无法生成报告：{exc}")
             return
@@ -566,11 +623,12 @@ class ScreenMonitorPanel(QWidget):
         self.report_list.blockSignals(True)
         self.report_list.clear()
         for record in reports:
-            kind = {"daily": "日报", "night": "熬夜报告", "custom": "区间报告"}.get(record.kind, record.kind)
+            kind = {"daily": "日报", "night": "夜间专题", "custom": "区间报告"}.get(record.kind, record.kind)
             source = "本地统计" if record.source in ("local", "fallback", "local_fallback") else "AI 分析"
             item = QListWidgetItem(f"{record.report_date:%Y-%m-%d}  {kind}\n{source}" + (" · AI 未完成" if record.error else ""))
             if record.kind == "custom":
-                item.setText(f"区间报告\n{record.period_start.astimezone():%m-%d %H:%M} → {record.period_end.astimezone():%m-%d %H:%M}\n{source}")
+                start, end = record.period_start.astimezone(), record.period_end.astimezone()
+                item.setText(f"{range_name(start, end)}\n{start:%m-%d %H:%M} → {end:%m-%d %H:%M}\n{source}")
             item.setData(Qt.ItemDataRole.UserRole, record.id)
             self.report_list.addItem(item)
             if record.id == selected:

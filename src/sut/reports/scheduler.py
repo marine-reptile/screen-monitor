@@ -41,7 +41,7 @@ def report_window(
     if night >= daily:
         raise ValueError("night_end_time must precede daily_time on the clock.")
     if kind == "daily":
-        start = _local_boundary(report_date, time.min, tz)
+        start = _local_boundary(report_date - timedelta(days=1), daily, tz)
         end = _local_boundary(report_date, daily, tz)
     elif kind == "night":
         start = _local_boundary(report_date, daily, tz)

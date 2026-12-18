@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
 from datetime import datetime, timedelta, timezone
 
 from sut.storage.sqlite_store import SQLiteStore
@@ -14,6 +15,8 @@ class ActivityInterval:
     app: str
     process_name: str | None
     window_title: str | None
+    page: str = ""
+    keywords: tuple[str, ...] = ()
 
     @property
     def duration_seconds(self) -> float:
@@ -65,6 +68,17 @@ def activity_intervals(
             if index + 1 < len(rows):
                 segment_end = min(segment_end, parse_ts(rows[index + 1]["ts"]))
         if segment_end > segment_start:
-            result.append(ActivityInterval(segment_start, segment_end, row["app"] or "Unknown",
-                                           row["process_name"], row["window_title"]))
+            try:
+                extra = json.loads(row["payload_json"] or "{}") if "payload_json" in row.keys() else {}
+            except (TypeError, ValueError):
+                extra = {}
+            if not isinstance(extra, dict):
+                extra = {}
+            page = extra.get("page")
+            words = extra.get("keywords")
+            result.append(ActivityInterval(
+                segment_start, segment_end, row["app"] or "Unknown", row["process_name"], row["window_title"],
+                page[:180] if isinstance(page, str) else "",
+                tuple(w[:32] for w in words[:12] if isinstance(w, str)) if isinstance(words, list) else (),
+            ))
     return sorted(result, key=lambda interval: (interval.start, interval.end, interval.app))
